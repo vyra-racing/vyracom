@@ -1,0 +1,29 @@
+{$DOMAIN} {
+	encode
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "microphone=(self), screen-wake-lock=(self), camera=(), geolocation=()"
+		Content-Security-Policy "frame-ancestors 'none'"
+	}
+
+	# LiveKit calls the webhook over the internal network, so it is never needed from the internet.
+	handle /v1/webhooks/* {
+		respond 404
+	}
+	handle /v1/* {
+		reverse_proxy api:8080
+	}
+	handle /rtc* {
+		reverse_proxy livekit:7880
+	}
+
+	handle {
+		root /srv
+		header Cache-Control no-cache
+		header /_app/immutable/* Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /200.html
+		file_server
+	}
+}

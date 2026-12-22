@@ -32,3 +32,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Web
+node_modules/
+.svelte-kit/
+/apps/web/build/
+test-results/

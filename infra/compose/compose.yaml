@@ -1,0 +1,60 @@
+name: vyracom
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: vyracom
+      POSTGRES_DB: vyracom
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    ports: ["127.0.0.1:5433:5432"] # loopback only, used by the Go tests
+    volumes: [postgres:/var/lib/postgresql]
+    healthcheck:
+      test: pg_isready -U vyracom -h 127.0.0.1
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "vyracom: ${LIVEKIT_API_SECRET:?}"
+      NODE_IP: ${NODE_IP:?}
+    ports: ["7881:7881/tcp", "7882:7882/udp", "3478:3478/udp"]
+    volumes: ["../livekit/livekit.yaml:/etc/livekit.yaml:ro"]
+    restart: unless-stopped
+
+  api:
+    build: { context: ../.., dockerfile: services/api/Dockerfile }
+    environment:
+      PUBLIC_ORIGIN: https://${DOMAIN:?}
+      DATABASE_URL: postgres://vyracom:${POSTGRES_PASSWORD}@postgres:5432/vyracom
+      APP_SECRET: ${APP_SECRET:?}
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_API_KEY: vyracom
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      TRUST_PROXY: "true"
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: unless-stopped
+
+  edge:
+    build:
+      context: ../..
+      dockerfile: infra/proxy/Dockerfile
+      args:
+        VITE_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
+        VITE_SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+        VITE_SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      secrets: [sentry_auth_token]
+    environment: { DOMAIN: "${DOMAIN}" }
+    ports: ["80:80", "443:443/tcp", "443:443/udp"]
+    volumes: [caddy:/data]
+    depends_on: [api, livekit]
+    restart: unless-stopped
+
+secrets: { sentry_auth_token: { environment: SENTRY_AUTH_TOKEN } }
+volumes: { postgres: {}, caddy: {} }
